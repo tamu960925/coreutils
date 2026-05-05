@@ -194,6 +194,17 @@ fn test_trailing_dot() {
     new_ucmd!().arg("/foo/bar/.").succeeds().stdout_is(".\n");
 }
 
+#[cfg(any(unix, target_os = "wasi"))]
+#[test]
+fn test_trailing_dot_with_trailing_slash() {
+    new_ucmd!().arg("foo/./").succeeds().stdout_is(".\n");
+    new_ucmd!().arg("foo//./").succeeds().stdout_is(".\n");
+    new_ucmd!()
+        .args(&["-z", "foo/./"])
+        .succeeds()
+        .stdout_is(".\0");
+}
+
 #[test]
 fn test_simple_format() {
     new_ucmd!().args(&["a-a", "-a"]).succeeds().stdout_is("a\n");

@@ -9,6 +9,7 @@ use clap::builder::ValueParser;
 use clap::{Arg, ArgAction, Command};
 use std::ffi::OsString;
 use std::io::{Write, stdout};
+#[cfg(not(any(unix, target_os = "wasi")))]
 use std::path::PathBuf;
 use uucore::display::Quotable;
 use uucore::error::{UResult, UUsageError};
@@ -123,8 +124,19 @@ pub fn uu_app() -> Command {
 
 // We return a Vec<u8>. Returning a seemingly more proper `OsString` would
 // require back and forth conversions as we need a &[u8] for printing anyway.
+#[cfg(any(unix, target_os = "wasi"))]
 fn basename(fullname: &OsString, suffix: &OsString) -> UResult<Vec<u8>> {
     let fullname_bytes = uucore::os_str_as_bytes(fullname)?;
+    let suffix_bytes = uucore::os_str_as_bytes(suffix)?;
+    let name_bytes = basename_bytes(fullname_bytes);
+
+    Ok(strip_suffix(name_bytes, suffix_bytes).into())
+}
+
+#[cfg(not(any(unix, target_os = "wasi")))]
+fn basename(fullname: &OsString, suffix: &OsString) -> UResult<Vec<u8>> {
+    let fullname_bytes = uucore::os_str_as_bytes(fullname)?;
+    let suffix_bytes = uucore::os_str_as_bytes(suffix)?;
 
     // Handle special case where path ends with /.
     if fullname_bytes.ends_with(b"/.") {
@@ -137,14 +149,38 @@ fn basename(fullname: &OsString, suffix: &OsString) -> UResult<Vec<u8>> {
     pb.components().next_back().map_or(Ok([].into()), |c| {
         let name = c.as_os_str();
         let name_bytes = uucore::os_str_as_bytes(name)?;
-        if name == suffix {
-            Ok(name_bytes.into())
-        } else {
-            let suffix_bytes = uucore::os_str_as_bytes(suffix)?;
-            Ok(name_bytes
-                .strip_suffix(suffix_bytes)
-                .unwrap_or(name_bytes)
-                .into())
-        }
+        Ok(strip_suffix(name_bytes, suffix_bytes).into())
     })
+}
+
+#[cfg(any(unix, target_os = "wasi"))]
+fn basename_bytes(mut fullname: &[u8]) -> &[u8] {
+    if fullname.is_empty() {
+        return fullname;
+    }
+
+    if fullname.iter().all(|&b| b == b'/') {
+        return b"/";
+    }
+
+    while fullname.ends_with(b"/") {
+        fullname = &fullname[..fullname.len() - 1];
+    }
+
+    if fullname.ends_with(b"/.") {
+        return b".";
+    }
+
+    fullname
+        .iter()
+        .rposition(|&b| b == b'/')
+        .map_or(fullname, |last_slash| &fullname[last_slash + 1..])
+}
+
+fn strip_suffix<'a>(name: &'a [u8], suffix: &[u8]) -> &'a [u8] {
+    if name == suffix {
+        name
+    } else {
+        name.strip_suffix(suffix).unwrap_or(name)
+    }
 }
